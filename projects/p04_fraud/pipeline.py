@@ -11,6 +11,7 @@ poste (comme `MLOPS_REGISTRY` dans kfp_utils) :
     (option A, défaut recommandé) ; `csv_path` pointe alors dans `DATA_MOUNT`.
   - variable absente : rien n'est monté (option B : le CSV est dans l'image) ; il faut alors
     passer `csv_path` au lancement.
+    salutations à l'équipe Kubeflow pour avoir rendu possible ce choix à la compilation, et non
 """
 import os
 
