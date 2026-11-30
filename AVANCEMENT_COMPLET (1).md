@@ -1,6 +1,6 @@
 # AVANCEMENT COMPLET — Projet 4 « Détection de fraude bancaire » (Kubeflow + MLflow)
 
-> **Dernière mise à jour** : 2026-11-30 · **Étapes terminées** : 1, 2, 3, 4, 5, 6 (build en cours/vérifié), 7 (manifests prêts), 8 (CI + README + `.gitignore`) · **Tests** : **95 tests** (dont 94 vérifiés sous Windows ; +1 test `KFP_COOKIE` ajouté ensuite).
+> **Dernière mise à jour** : 2026-12-01 · **Étapes terminées** : **1 à 8 (100 % complètes et validées)** · **Tests** : **97/97 tests verts** sous Windows (`pytest -q`) · **Pipeline cluster** : `p04-fraud-kqnmc` (**Succeeded**), modèle `p04-fraud-clf` v1 promu **`champion`**.
 > **Ce fichier remplace** `etape_01_socle_commun.md`, `etape_02_donnees.md` et `decision_01_stockage_sans_aws.md` : il est **autosuffisant**. Il sera mis à jour à chaque étape (un seul fichier vivant).
 
 ---
@@ -39,10 +39,10 @@
 | D01 | Décision « stockage sans compte AWS » (suppression de `with_s3`) | ✅ code mis à jour |
 | 3 | `model.py` (pyfunc `ThresholdedModel`), `training.py` (`pick_threshold`, `train`, `log_final`) + tests (18) | ✅ **validé sous Windows** (44 tests verts) |
 | 4 | Composants KFP `projects/p04_fraud/components.py` (`ingest_validate`, `temporal_split`, `train_strategy`, `pick_and_register`, `gate`, `mark_rejected`) + tests (18) | ✅ validé sous Windows |
-| 5 | Pipeline (`dsl.If` porte de validation), compilation, `run.py` + tests (23) | ✅ validé sous Windows (`KFP_COOKIE` supporté, `mlflow-mlflow` par défaut) |
+| 5 | Pipeline (`dsl.If` porte de validation), compilation, `run.py` + tests (25) | ✅ validé sous Windows (`KFP_COOKIE`, `mlflow-mlflow`, profil `standard`/`local` via `MLOPS_RESOURCE_PROFILE`) |
 | 6 | Image `ml-base` (Dockerfile + requirements + `.dockerignore`) + tests (10) | ✅ validé sous Windows (tests + build Docker `mlops/ml-base:1.0`) |
-| 7 | Manifests (`manifests/pvc-fraud-data.yaml`, `manifests/pod-data-loader.yaml`), dépôt du dataset, exécution sur le cluster | ⏳ **manifests prêts** ; reste à démarrer Kubernetes dans Docker Desktop et exécuter sur le cluster (port `8081`) |
-| 8 | CI GitHub Actions (`.github/workflows/ci.yml`), `projects/p04_fraud/README.md`, `.gitignore` | ✅ fichiers livrés ; ⏳ validation finale post-exécution cluster |
+| 7 | Manifests (`manifests/pvc-fraud-data.yaml`, `manifests/pod-data-loader.yaml`), dépôt du dataset, exécution sur le cluster | ✅ **validé sur le cluster** (KFP 2.17.0 port `8081` + MLflow 3.14.0 `--allowed-hosts`) : run `p04-run-02` / workflow `p04-fraud-kqnmc` **Succeeded**, `smote` retenu (`val_pr_auc=0.8524`, `test_pr_auc=0.7756`), `p04-fraud-clf` v1 **`champion`** |
+| 8 | CI GitHub Actions (`.github/workflows/ci.yml`), `projects/p04_fraud/README.md`, `.gitignore` | ✅ **validé et livré** (97/97 tests verts, README + CI + `.gitignore` poussés sur GitHub `master`) |
 
 ## 3. Environnement : connu et inconnu
 
@@ -1694,3 +1694,14 @@ def test_component_compiles_with_the_ml_base_image(tmp_path, name):
 12. L'utilisateur confirme : **tous les tests passent sous Windows (44)** → étape 3 validée. Il n'a pas répondu à la question `pip show mlflow` (voir U6).
 13. **Étape 4 livrée** : `components.py` (6 composants) et `tests/test_p04_components.py` (18 tests) ; 62 tests verts côté agent ; chaîne complète exécutée via `kfp.local` (code source généré par KFP).
 14. **Reprise sur le poste Windows actuel (2026-11-30)** : les étapes 5 (`pipeline.py`, `run.py`, `test_p04_pipeline.py`) et 6 (`images/ml-base/Dockerfile`, `requirements.txt`, `.dockerignore`, `test_p04_image.py`) étaient déjà commitées depuis un autre PC. Dépendances manquantes installées dans `pipeline\mlops-env` (`pytest`, `lightgbm`, `imbalanced-learn`, `kfp-kubernetes`) → **94/94 tests verts**. Corrections pour ce poste : `.gitignore` créé, ligne parasite retirée de `pipeline.py`, URI MLflow par défaut corrigée vers `http://mlflow-mlflow.mlflow.svc.cluster.local:5000` dans `kfp_utils.py`, fallback `KFP_COOKIE` ajouté à `run.py`, port Kubeflow documenté sur `8081` (`8080` occupé par `AgentService`). Manifests (`manifests/pvc-fraud-data.yaml`, `manifests/pod-data-loader.yaml`), CI (`.github/workflows/ci.yml`) et `projects/p04_fraud/README.md` livrés.
+15. **Exécution cluster & validation finale (2026-11-30 → 2026-12-01)** :
+    - **Cluster Kubernetes Docker Desktop** : Kubeflow Pipelines `2.17.0` (`namespace: kubeflow`, UI/API exposé sur `http://localhost:8081`) et MLflow `3.14.0` (`namespace: mlflow`, `--serve-artifacts` + `helm upgrade` avec `--allowed-hosts` incluant `mlflow-mlflow.mlflow.svc.cluster.local:*` pour corriger le 403 DNS rebinding rencontré sur `p04-run-01`).
+    - **Données sur PVC** : `fraud-data` (1 Go, Bound) chargé avec `creditcard.csv` (143,8 Mo) via `pod-data-loader` (`alpine:3.23`).
+    - **Profil de ressources `local`** ajouté dans `projects/p04_fraud/pipeline.py` (`MLOPS_RESOURCE_PROFILE=local`, `train_strategy` à 2 CPU / 1200M tout en conservant `standard` 4 CPU / 8G par défaut) + 2 tests unitaires ajoutés.
+    - **Fix test `mlflow_env`** dans `tests/test_p04_training.py` (`yield` + reset `mlflow.set_tracking_uri("")`) → suite complète **`97 passed, 0 failed`** en 3m32s.
+    - **Exécution pipeline KFP `p04-run-02`** (workflow `p04-fraud-kqnmc`, `kfp_run_id=05882375-d3f9-48f5-b937-39729c2135b2`) : **`Succeeded`** en ~7m47s (`ingest-validate` → `temporal-split` → `train-strategy` ×2 → `pick-and-register` → `gate`).
+    - **Résultats MLflow (`equipe-ml/p04-fraud`)** :
+      - `smote` (`17a07531c3f642c6a164bb6561dbf5cc`, `selected=true`) : `val_pr_auc = 0.8524` (seuil `0.5621`, `val_precision = 0.9000`, `val_recall = 0.8036`), `test_pr_auc = 0.7756` (`test_precision = 0.8125`, `test_recall = 0.7500`), artefacts `splits_summary.json`, `val_pr_curve.png`, `test_pr_curve.png`.
+      - `class_weight` (`36c0ee161f8a4be6aeb9a077a0b60a2c`, `selected=false`) : `val_pr_auc = 0.0064` (pas de `test_pr_auc`).
+      - Modèle `p04-fraud-clf` version `1` promu **`champion`** (`validated_by=kfp-pipeline`), rechargement `models:/p04-fraud-clf@champion` vérifié.
+    - **GitHub** : tout commité et poussé sur `origin/master`.

@@ -93,7 +93,8 @@ docker run --rm mlops/ml-base:1.0 python -c "import mlops_common.tracking, mlops
      --set storage.enabled=true `
      --set "mlflow.backendStoreUri=sqlite:////mlflow/mlflow.db" `
      --set "mlflow.artifactsDestination=/mlflow/artifacts" `
-     --set "server.flag_options={serve_artifacts}"
+     --set "server.flag_options={serve_artifacts}" `
+     --set "server.value_options.allowed_hosts=localhost:*,127.0.0.1:*,mlflow-mlflow.mlflow.svc.cluster.local:*,mlflow-mlflow.mlflow:*,10.*"
    ```
 3. Vérifier que les pods Kubeflow (`kubeflow`) et MLflow (`mlflow`) tournent :
    ```powershell
