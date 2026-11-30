@@ -9,7 +9,8 @@ Depuis la racine du dépôt :
 Variables d'environnement lues au moment de COMPILER (aucune valeur en dur, critère 2.8) :
     MLOPS_REGISTRY, MLOPS_IMAGE_VERSION, MLFLOW_TRACKING_URI, MLOPS_DATA_PVC
 et, pour SOUMETTRE :
-    KFP_HOST (obligatoire), KFP_TOKEN, KFP_COOKIES, KFP_NAMESPACE (facultatifs : selon l'authentification).
+    KFP_HOST (obligatoire, ex. http://localhost:8081 si le port 8080 est occupé),
+    KFP_TOKEN, KFP_COOKIES (ou KFP_COOKIE), KFP_NAMESPACE (facultatifs : selon l'authentification).
 """
 import argparse
 import json
@@ -69,6 +70,8 @@ def _make_client():
                      ("KFP_NAMESPACE", "namespace")):
         if os.environ.get(env):
             kwargs[arg] = os.environ[env]
+    if "cookies" not in kwargs and os.environ.get("KFP_COOKIE"):
+        kwargs["cookies"] = f"authservice_session={os.environ['KFP_COOKIE']}"
     return kfp.Client(**kwargs)
 
 

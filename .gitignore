@@ -1,0 +1,19 @@
+# Environnements et caches Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env/
+mlops-env/
+
+# IDE
+.idea/
+.vscode/
+
+# Données volumineuses et artefacts locaux
+creditcard.csv
+*.csv
+mlruns/
+mlflow.db
+*.db
+pipeline.yaml

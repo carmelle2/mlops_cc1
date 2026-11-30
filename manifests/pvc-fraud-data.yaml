@@ -1,0 +1,19 @@
+# manifests/pvc-fraud-data.yaml
+# Volume persistant pour déposer une seule fois creditcard.csv (~144 Mo),
+# sans compte AWS ni S3 externe (décision S1).
+#
+# Remarque : en Kubeflow Pipelines standalone (installation `platform-agnostic`),
+# les pods de pipeline s'exécutent dans le namespace `kubeflow`.
+# Si vous utilisez Kubeflow complet avec profils, remplacez `kubeflow` par votre
+# namespace de profil (ex. `equipe-ml`).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fraud-data
+  namespace: kubeflow
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

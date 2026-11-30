@@ -1,0 +1,55 @@
+# .github/workflows/ci.yml
+name: CI — Projet 4 (Fraude bancaire)
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  tests-et-compilation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r images/ml-base/requirements.txt
+          pip install kfp-kubernetes pytest
+
+      - name: Exécuter les tests unitaires
+        run: python -m pytest -q
+
+      - name: Compiler le pipeline KFP
+        env:
+          MLOPS_REGISTRY: mlops
+          MLOPS_IMAGE_VERSION: "1.0"
+          MLOPS_DATA_PVC: fraud-data
+          MLFLOW_TRACKING_URI: http://mlflow-mlflow.mlflow.svc.cluster.local:5000
+        run: |
+          python -m projects.p04_fraud.run --compile-only --output /tmp/pipeline.yaml
+          test -s /tmp/pipeline.yaml
+
+  build-image:
+    runs-on: ubuntu-latest
+    needs: tests-et-compilation
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Construire l'image ml-base et vérifier les imports
+        run: |
+          docker build -f images/ml-base/Dockerfile \
+            -t mlops/ml-base:${{ github.sha }} \
+            --build-arg GIT_SHA=${{ github.sha }} \
+            --build-arg IMAGE_TAG=${{ github.sha }} .
+          docker run --rm mlops/ml-base:${{ github.sha }} \
+            python -c "import mlops_common.tracking, mlops_common.registry, projects.p04_fraud.components; print('OK')"

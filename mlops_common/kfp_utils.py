@@ -10,7 +10,7 @@ from kfp import dsl
 REGISTRY = os.environ.get("MLOPS_REGISTRY", "registry.example.com/mlops")
 IMAGE_VERSION = os.environ.get("MLOPS_IMAGE_VERSION", "1.0")
 MLFLOW_URI = os.environ.get(
-    "MLFLOW_TRACKING_URI", "http://mlflow.mlflow.svc.cluster.local:5000")
+    "MLFLOW_TRACKING_URI", "http://mlflow-mlflow.mlflow.svc.cluster.local:5000")
 
 cpu_component = partial(
     dsl.component, base_image=f"{REGISTRY}/ml-base:{IMAGE_VERSION}",

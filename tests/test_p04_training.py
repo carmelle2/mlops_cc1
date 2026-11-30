@@ -46,7 +46,11 @@ def mlflow_env(tmp_path, monkeypatch):
     mlflow.set_tracking_uri(uri)
     exp_id = mlflow.create_experiment("test-p04", artifact_location=(tmp_path / "art").as_uri())
     mlflow.set_experiment(experiment_id=exp_id)
-    return MlflowClient(), uri
+    yield MlflowClient(), uri
+    # Réinitialiser le tracking URI après le test pour éviter les interférences
+    # entre tests partageant le fixture `splits` (scope=module) mais ayant chacun
+    # leur propre base SQLite (scope=function).
+    mlflow.set_tracking_uri("")
 
 
 # ---------- pick_threshold ----------

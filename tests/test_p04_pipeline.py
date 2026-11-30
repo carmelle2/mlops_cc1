@@ -248,6 +248,41 @@ def test_make_client_passes_only_the_auth_settings_that_are_set(monkeypatch):
     monkeypatch.setenv("KFP_HOST", "http://kfp.example")
     monkeypatch.delenv("KFP_TOKEN", raising=False)
     monkeypatch.setenv("KFP_COOKIES", "authservice_session=abc")
+    monkeypatch.delenv("KFP_COOKIE", raising=False)
     monkeypatch.delenv("KFP_NAMESPACE", raising=False)
     run._make_client()
     assert seen == {"host": "http://kfp.example", "cookies": "authservice_session=abc"}
+
+
+def test_make_client_supports_kfp_cookie_fallback(monkeypatch):
+    import kfp
+
+    seen = {}
+    monkeypatch.setattr(kfp, "Client", lambda **kw: seen.update(kw))
+    monkeypatch.setenv("KFP_HOST", "http://localhost:8081")
+    monkeypatch.delenv("KFP_TOKEN", raising=False)
+    monkeypatch.delenv("KFP_COOKIES", raising=False)
+    monkeypatch.setenv("KFP_COOKIE", "xyz")
+    monkeypatch.delenv("KFP_NAMESPACE", raising=False)
+    run._make_client()
+    assert seen == {"host": "http://localhost:8081", "cookies": "authservice_session=xyz"}
+
+
+def test_local_resource_profile_keeps_requests_equal_limits(tmp_path):
+    path = run.compile_pipeline(
+        str(tmp_path / "local.yaml"),
+        pipeline=make_pipeline("fraud-data", resource_profile="local"),
+    )
+    docs = _load(path)
+    execs = docs[0]["deploymentSpec"]["executors"]
+    for name, e in execs.items():
+        r = e["container"]["resources"]
+        assert r["resourceCpuRequest"] == r["resourceCpuLimit"], name
+        assert r["resourceMemoryRequest"] == r["resourceMemoryLimit"], name
+    assert execs["exec-train-strategy"]["container"]["resources"]["memoryLimit"] == 1.2 or \
+        execs["exec-train-strategy"]["container"]["resources"]["resourceMemoryLimit"] == "1200M"
+
+
+def test_unknown_resource_profile_raises():
+    with pytest.raises(ValueError, match="Profil de ressources inconnu"):
+        make_pipeline(resource_profile="inexistant")

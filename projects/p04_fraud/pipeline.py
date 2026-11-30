@@ -11,7 +11,6 @@ poste (comme `MLOPS_REGISTRY` dans kfp_utils) :
     (option A, défaut recommandé) ; `csv_path` pointe alors dans `DATA_MOUNT`.
   - variable absente : rien n'est monté (option B : le CSV est dans l'image) ; il faut alors
     passer `csv_path` au lancement.
-    salutations à l'équipe Kubeflow pour avoir rendu possible ce choix à la compilation, et non
 """
 import os
 
@@ -27,9 +26,35 @@ DATASET_NAME = "creditcard-fraud"
 STRATEGIES = ("class_weight", "smote")  # même ordre que training.STRATEGIES
 DATA_MOUNT = "/data"
 
+RESOURCE_PROFILES = {
+    "standard": {
+        "ingest_validate": ("2", "4G"),
+        "temporal_split": ("1", "2G"),
+        "train_strategy": ("4", "8G"),
+        "pick_and_register": ("1", "2G"),
+        "gate": ("1", "1G"),
+        "mark_rejected": ("1", "1G"),
+    },
+    # Profil pour cluster local contraint (ex. Docker Desktop avec ~5-6 Go alloués) :
+    # respecte requests == limits et garde une marge au-dessus du pic mesuré (~0,8 Go).
+    "local": {
+        "ingest_validate": ("1", "1G"),
+        "temporal_split": ("1", "1G"),
+        "train_strategy": ("2", "1200M"),
+        "pick_and_register": ("1", "1G"),
+        "gate": ("500m", "512M"),
+        "mark_rejected": ("500m", "512M"),
+    },
+}
 
-def make_pipeline(data_pvc: str = ""):
-    """Construit le pipeline. `data_pvc` : nom du PVC contenant creditcard.csv (vide = rien à monter)."""
+
+def make_pipeline(data_pvc: str = "", resource_profile: str = "standard"):
+    """Construit le pipeline. `data_pvc` : nom du PVC contenant creditcard.csv (vide = rien à monter).
+    `resource_profile` : 'standard' (cahier des charges) ou 'local' (cluster Docker Desktop)."""
+    if resource_profile not in RESOURCE_PROFILES:
+        raise ValueError(f"Profil de ressources inconnu : {resource_profile!r} "
+                         f"(attendu : {', '.join(RESOURCE_PROFILES)})")
+    res = RESOURCE_PROFILES[resource_profile]
 
     @dsl.pipeline(
         name=PIPELINE_NAME,
@@ -44,18 +69,18 @@ def make_pipeline(data_pvc: str = ""):
         min_delta: float = 0.005,
         min_precision: float = 0.90,
     ):
-        # 1. Chargement et vérification du CSV (2 CPU, 4 Go)
+        # 1. Chargement et vérification du CSV
         ing = with_mlflow(with_resources(
             ingest_validate(csv_path=csv_path, expected_rows=expected_rows,
-                            expected_frauds=expected_frauds), "2", "4G"))
+                            expected_frauds=expected_frauds), *res["ingest_validate"]))
         if data_pvc:
             kubernetes.mount_pvc(ing, pvc_name=data_pvc, mount_path=DATA_MOUNT)
 
-        # 2. Découpage chronologique 70 / 15 / 15 (1 CPU, 2 Go)
+        # 2. Découpage chronologique 70 / 15 / 15
         split = with_mlflow(with_resources(
-            temporal_split(dataset=ing.outputs["dataset"]), "1", "2G"))
+            temporal_split(dataset=ing.outputs["dataset"]), *res["temporal_split"]))
 
-        # 3. Une tâche par stratégie (4 CPU, 8 Go). Le jeu de test n'est PAS transmis.
+        # 3. Une tâche par stratégie. Le jeu de test n'est PAS transmis.
         trained = []
         for strategy in STRATEGIES:
             t = train_strategy(
@@ -70,32 +95,35 @@ def make_pipeline(data_pvc: str = ""):
                 dataset_version=ing.outputs["dataset_sha256"],
                 min_precision=min_precision)
             t.set_display_name(f"train-{strategy}")
-            trained.append(with_mlflow(with_resources(t, "4", "8G")))
+            trained.append(with_mlflow(with_resources(t, *res["train_strategy"])))
         a, b = trained
 
-        # 4. Choix de la stratégie, évaluation unique sur le test, enregistrement (1 CPU, 2 Go)
+        # 4. Choix de la stratégie, évaluation unique sur le test, enregistrement
         best = with_mlflow(with_resources(
             pick_and_register(
                 result_a=a.outputs["result"], result_b=b.outputs["result"],
                 model_a=a.outputs["model_out"], model_b=b.outputs["model_out"],
                 test=split.outputs["test"],
                 experiment=experiment, project=PROJECT, model_name=model_name,
-                floor=floor), "1", "2G"))
+                floor=floor), *res["pick_and_register"]))
 
-        # 5. Porte de validation (1 CPU)
+        # 5. Porte de validation
         with dsl.If(best.outputs["above_floor"] == "true", name="plancher-atteint"):
             with_mlflow(with_resources(
                 gate(run_id=best.outputs["run_id"], model_name=model_name,
                      experiment=experiment, project=PROJECT,
-                     min_delta=min_delta, floor=floor), "1", "1G"))
+                     min_delta=min_delta, floor=floor), *res["gate"]))
 
         with dsl.If(best.outputs["above_floor"] == "false", name="plancher-non-atteint"):
             with_mlflow(with_resources(
                 mark_rejected(run_id=best.outputs["run_id"], model_name=model_name,
-                              experiment=experiment, project=PROJECT), "1", "1G"))
+                              experiment=experiment, project=PROJECT), *res["mark_rejected"]))
 
     return pipeline_func
 
 
-# Pipeline par défaut : le PVC est lu dans l'environnement du poste qui compile.
-pipeline_func = make_pipeline(os.environ.get("MLOPS_DATA_PVC", ""))
+# Pipeline par défaut : le PVC et le profil sont lus dans l'environnement du poste qui compile.
+pipeline_func = make_pipeline(
+    os.environ.get("MLOPS_DATA_PVC", ""),
+    os.environ.get("MLOPS_RESOURCE_PROFILE", "standard"),
+)
